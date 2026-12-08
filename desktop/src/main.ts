@@ -35,7 +35,6 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 let session: Session = { bigRound: 1, subRound: 1, current: null, history: [], histSeq: 1 };
 let autoPref = false;
 let probPref = false;
-const provided: Record<CountKey, boolean> = { total: false, live: false, blank: false };
 
 const inputs: Record<CountKey, HTMLInputElement> = {
   total: $('#in-total'),
@@ -70,25 +69,42 @@ function readCounts(): Record<CountKey, number | null> {
   const out = {} as Record<CountKey, number | null>;
   (Object.keys(inputs) as CountKey[]).forEach((k) => {
     const v = inputs[k].value.trim();
-    out[k] = v === '' ? null : Number(v);
+    const n = v === '' ? NaN : Number(v);
+    out[k] = Number.isFinite(n) ? n : null;
   });
   return out;
 }
 
+/**
+ * 弹量推导：填任意两项，第三项按恒等式"总弹数 = 真弹数 + 空包弹数"算出。
+ *  - 缺总弹数  → 总弹数 = 真弹数 + 空包弹数
+ *  - 缺真弹数  → 真弹数 = 总弹数 - 空包弹数
+ *  - 缺空包弹数 → 空包弹数 = 总弹数 - 真弹数
+ * 恰好两项时第三项自动算出并置只读；不足两项或三项全填时全部恢复可编辑。
+ */
 function refreshSetup(): void {
+  const keys = Object.keys(inputs) as CountKey[];
   const counts = readCounts();
-  const filled = (Object.keys(counts) as CountKey[]).filter((k) => counts[k] !== null);
-  // 恰好填两项 → 第三项自动算出
+  const filled = keys.filter((k) => counts[k] !== null);
+
   if (filled.length === 2) {
-    const missing = (Object.keys(counts) as CountKey[]).find((k) => counts[k] === null)!;
-    const [a, b] = filled.map((k) => counts[k] as number);
-    inputs[missing].value = String(a + b);
+    const missing = keys.find((k) => counts[k] === null)!;
+    let derived: number;
+    if (missing === 'total') {
+      derived = counts.live! + counts.blank!;
+    } else if (missing === 'live') {
+      derived = counts.total! - counts.blank!;
+    } else {
+      derived = counts.total! - counts.live!;
+    }
+    inputs[missing].value = String(derived);
     inputs[missing].readOnly = true;
   } else {
-    (Object.keys(inputs) as CountKey[]).forEach((k) => {
-      if (filled.length !== 3 || k !== 'blank') inputs[k].readOnly = false;
+    keys.forEach((k) => {
+      inputs[k].readOnly = false;
     });
   }
+
   const errEl = $('#setup-error') as HTMLElement;
   const startBtn = $('#btn-start') as HTMLButtonElement;
   const c2 = readCounts();
@@ -247,7 +263,6 @@ function archiveCurrent(): void {
 
 (Object.keys(inputs) as CountKey[]).forEach((k) => {
   inputs[k].addEventListener('input', () => {
-    provided[k] = inputs[k].value.trim() !== '';
     refreshSetup();
   });
 });
@@ -261,7 +276,6 @@ function archiveCurrent(): void {
   (Object.keys(inputs) as CountKey[]).forEach((k) => {
     inputs[k].value = '';
     inputs[k].readOnly = false;
-    provided[k] = false;
   });
   save();
   render();
