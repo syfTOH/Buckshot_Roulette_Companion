@@ -1,0 +1,19 @@
+{
+  "name": "buckshot-roulette-companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Buckshot Roulette 弹药顺序记录器 — 双开关推理引擎（自动填入 / 概率计算）",
+  "license": "MIT",
+  "workspaces": [
+    "core",
+    "desktop"
+  ],
+  "scripts": {
+    "test": "npm run test -w core",
+    "build": "npm run build -w desktop",
+    "dev": "npm run dev -w desktop"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

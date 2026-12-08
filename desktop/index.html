@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>恶魔轮盘记录器</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>恶魔轮盘记录器</h1>
+      <div class="toggles">
+        <label class="toggle" id="toggle-autofill">
+          <input type="checkbox" id="chk-autofill" />
+          <span>自动填入</span>
+        </label>
+        <label class="toggle" id="toggle-prob">
+          <input type="checkbox" id="chk-prob" />
+          <span>概率计算</span>
+        </label>
+        <button id="btn-newgame" class="ghost">新对局</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="setup-card" class="card">
+        <h2>本回合弹量</h2>
+        <p class="hint">填入任意两项，第三项自动算出</p>
+        <div class="count-grid">
+          <div class="count-field">
+            <label for="in-total">总弹数</label>
+            <input id="in-total" type="number" min="2" max="8" placeholder="2~8" />
+          </div>
+          <div class="count-field">
+            <label for="in-live">真弹数</label>
+            <input id="in-live" type="number" min="0" max="8" placeholder="0~8" />
+          </div>
+          <div class="count-field">
+            <label for="in-blank">空包弹数</label>
+            <input id="in-blank" type="number" min="0" max="8" placeholder="自动计算" readonly />
+          </div>
+        </div>
+        <p id="setup-error" class="error" hidden></p>
+        <button id="btn-start" class="primary">开始本回合</button>
+      </section>
+
+      <section id="play-card" class="card" hidden>
+        <div class="round-bar">
+          <div class="big-rounds" id="big-rounds"></div>
+          <span id="sub-round-label" class="sub-label"></span>
+        </div>
+        <div id="shell-list"></div>
+        <div id="hint-bar" class="hintbar"></div>
+        <div class="round-actions">
+          <button id="btn-next-sub" class="primary">下一小回合 →</button>
+        </div>
+      </section>
+
+      <section id="history-card" class="card" hidden>
+        <h2>历史记录</h2>
+        <div id="history-list"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
