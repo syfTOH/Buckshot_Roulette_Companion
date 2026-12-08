@@ -9,7 +9,7 @@ import {
   type Contradiction,
   type Mark,
   type RoundState,
-} from '@brc/core';
+} from './engine';
 
 interface HistItem {
   id: number;

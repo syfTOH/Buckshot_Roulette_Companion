@@ -5,8 +5,9 @@
     "moduleResolution": "Bundler",
     "strict": true,
     "noUnusedLocals": true,
-    "declaration": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "noEmit": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "vite.config.ts"]
 }

@@ -4,20 +4,22 @@
   "private": true,
   "description": "Buckshot Roulette 弹药顺序记录器 — 双开关推理引擎（自动填入 / 概率计算）",
   "license": "MIT",
-  "workspaces": [
-    "core",
-    "desktop"
-  ],
+  "type": "module",
   "scripts": {
-    "test": "npm run test -w core",
-    "build": "npm run build -w desktop",
-    "dev": "npm run dev -w desktop"
-  },
-  "engines": {
-    "node": ">=18"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "tauri": "tauri"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",
-    "vite": "^6.4.6"
+    "typescript": "^5.6.0",
+    "vite": "^6.4.6",
+    "vite-plugin-singlefile": "^2.0.0",
+    "vitest": "^2.1.0"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }
