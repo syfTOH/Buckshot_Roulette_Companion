@@ -169,6 +169,23 @@ describe('概率计算', () => {
     expect(getDisplayState(s).mode).toBe('plain');
   });
 
+  it('双开关同开且未全部确定 → 仍显示概率（面板 3 规则）', () => {
+    let s = createRound(6, 3, 3, true, true);
+    s = setMark(s, 0, 'live');
+    expect(s.shells.every((sh) => sh.mark !== 'unknown')).toBe(false);
+    const d = getDisplayState(s);
+    expect(d.mode).toBe('probability');
+    expect(d.probability!.rowIndex).toBe(1);
+    expect(d.probability!.value).toBeCloseTo(2 / 5);
+  });
+
+  it('双开关同开且全部可确定 → 自动填入落地，概率自然消失', () => {
+    let s = createRound(2, 1, 1, true, true);
+    s = setMark(s, 0, 'live');
+    expect(markSeq(s)).toEqual(['真', '假']);
+    expect(getDisplayState(s).mode).toBe('plain');
+  });
+
   it('统计正确', () => {
     let s = createRound(6, 3, 3);
     s = setMark(s, 0, 'live');

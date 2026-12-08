@@ -117,10 +117,11 @@ function applyAutoFillIfEnabled(state: RoundState): RoundState {
   return { ...state, shells };
 }
 
-/** 切换"自动填入"开关。开启时立即推理填入；关闭时所有 auto 行回退 unknown */
+/** 切换"自动填入"开关。开启时立即推理填入；关闭时所有 auto 行回退 unknown。存在矛盾时不填入 */
 export function setAutoFill(state: RoundState, on: boolean): RoundState {
   if (on === state.autoFillOn) return state;
   if (on) {
+    if (state.contradiction) return { ...state, autoFillOn: true };
     return applyAutoFillIfEnabled({ ...state, autoFillOn: true });
   }
   const shells = state.shells.map((s) => (s.origin === 'auto' ? { mark: 'unknown' as Mark, origin: 'manual' as Origin } : { ...s }));
@@ -190,13 +191,13 @@ export function setMark(state: RoundState, index: number, mark: Mark): RoundStat
   return applyAutoFillIfEnabled(next);
 }
 
-/** 展示层推导：矛盾 > 自动填入（已落地） > 概率态（含 0%/100%） */
+/** 展示层推导：矛盾 > 概率态（只要还有未确定的子弹且开关开启，两开关同开时也显示概率） */
 export function getDisplayState(state: RoundState): DisplayState {
   if (state.contradiction) {
     return { mode: 'contradiction', probability: null };
   }
   const stats = getStats(state);
-  if (!state.autoFillOn && state.probOn && stats.unknownCount > 0) {
+  if (state.probOn && stats.unknownCount > 0) {
     const rowIndex = state.shells.findIndex((s) => s.mark === 'unknown');
     return {
       mode: 'probability',

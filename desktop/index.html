@@ -9,23 +9,21 @@
   <body>
     <header class="topbar">
       <h1>恶魔轮盘记录器</h1>
-      <div class="toggles">
-        <label class="toggle" id="toggle-autofill">
-          <input type="checkbox" id="chk-autofill" />
-          <span>自动填入</span>
-        </label>
-        <label class="toggle" id="toggle-prob">
-          <input type="checkbox" id="chk-prob" />
-          <span>概率计算</span>
-        </label>
-        <button id="btn-newgame" class="ghost">新对局</button>
-      </div>
+      <button id="btn-newgame" class="ghost">新对局</button>
     </header>
 
     <main>
-      <section id="setup-card" class="card">
-        <h2>本回合弹量</h2>
-        <p class="hint">填入任意两项，第三项自动算出</p>
+      <section id="panel-card" class="card">
+        <div class="toggle-row">
+          <label class="toggle" id="toggle-autofill">
+            <input type="checkbox" id="chk-autofill" />
+            <span>自动填入</span>
+          </label>
+          <label class="toggle" id="toggle-prob">
+            <input type="checkbox" id="chk-prob" />
+            <span>概率计算</span>
+          </label>
+        </div>
         <div class="count-grid">
           <div class="count-field">
             <label for="in-total">总弹数</label>
@@ -41,18 +39,10 @@
           </div>
         </div>
         <p id="setup-error" class="error" hidden></p>
-        <button id="btn-start" class="primary">开始本回合</button>
-      </section>
-
-      <section id="play-card" class="card" hidden>
-        <div class="round-bar">
-          <div class="big-rounds" id="big-rounds"></div>
-          <span id="sub-round-label" class="sub-label"></span>
-        </div>
         <div id="shell-list"></div>
         <div id="hint-bar" class="hintbar"></div>
         <div class="round-actions">
-          <button id="btn-next-sub" class="primary">下一小回合 →</button>
+          <button id="btn-end" class="primary">结束本回合</button>
         </div>
       </section>
 

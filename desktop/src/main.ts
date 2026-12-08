@@ -6,11 +6,10 @@ import {
   getDisplayState,
   getStats,
   validateCounts,
+  type Contradiction,
   type Mark,
   type RoundState,
 } from '@brc/core';
-
-type CountKey = 'total' | 'live' | 'blank';
 
 interface HistItem {
   id: number;
@@ -19,49 +18,60 @@ interface HistItem {
   live: number;
   blank: number;
   marks: Mark[];
+  locked: boolean;
 }
 
 interface Session {
-  bigRound: number;
-  subRound: number;
+  roundSeq: number;
   current: RoundState | null;
   history: HistItem[];
   histSeq: number;
 }
 
-const STORE_KEY = 'brc-session-v1';
+const STORE_KEY = 'brc-session-v2';
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
-let session: Session = { bigRound: 1, subRound: 1, current: null, history: [], histSeq: 1 };
+let session: Session = { roundSeq: 1, current: null, history: [], histSeq: 1 };
 let autoPref = false;
 let probPref = false;
 
-const inputs: Record<CountKey, HTMLInputElement> = {
+const inputs: Record<'total' | 'live' | 'blank', HTMLInputElement> = {
   total: $('#in-total'),
   live: $('#in-live'),
   blank: $('#in-blank'),
 };
+type CountKey = keyof typeof inputs;
 
 function save(): void {
   localStorage.setItem(STORE_KEY, JSON.stringify(session));
 }
 
 function load(): void {
-  const raw = localStorage.getItem(STORE_KEY);
-  if (!raw) return;
-  try {
-    const data = JSON.parse(raw) as Session;
-    if (data && typeof data.bigRound === 'number') {
-      session = { ...session, ...data, history: Array.isArray(data.history) ? data.history : [] };
+  const raw = localStorage.getItem(STORE_KEY) ?? localStorage.getItem('brc-session-v1');
+  if (raw) {
+    try {
+      const data = JSON.parse(raw) as Partial<Session>;
+      session = {
+        roundSeq: typeof data.roundSeq === 'number' ? data.roundSeq : 1,
+        current: data.current ?? null,
+        history: Array.isArray(data.history)
+          ? data.history.map((h) => ({ ...h, locked: Boolean((h as Partial<HistItem>).locked) }))
+          : [],
+        histSeq: typeof data.histSeq === 'number' ? data.histSeq : 1,
+      };
+    } catch {
+      /* 忽略损坏的存档 */
     }
-  } catch {
-    /* 忽略损坏的存档 */
   }
   // 每次启动：两个功能开关默认关闭；已自动填入的行回退为 ？
   autoPref = false;
   probPref = false;
   if (session.current) {
     session.current = setProb(setAutoFill({ ...session.current, autoFillOn: false, probOn: false }, false), false);
+    // 回填弹量输入框，保持界面一致
+    inputs.total.value = String(session.current.total);
+    inputs.live.value = String(session.current.live);
+    inputs.blank.value = String(session.current.blank);
   }
 }
 
@@ -75,47 +85,69 @@ function readCounts(): Record<CountKey, number | null> {
   return out;
 }
 
-/**
- * 弹量推导：填任意两项，第三项按恒等式"总弹数 = 真弹数 + 空包弹数"算出。
- *  - 缺总弹数  → 总弹数 = 真弹数 + 空包弹数
- *  - 缺真弹数  → 真弹数 = 总弹数 - 空包弹数
- *  - 缺空包弹数 → 空包弹数 = 总弹数 - 真弹数
- * 恰好两项时第三项自动算出并置只读；不足两项或三项全填时全部恢复可编辑。
- */
-function refreshSetup(): void {
-  const keys = Object.keys(inputs) as CountKey[];
-  const counts = readCounts();
-  const filled = keys.filter((k) => counts[k] !== null);
-
-  if (filled.length === 2) {
-    const missing = keys.find((k) => counts[k] === null)!;
-    let derived: number;
-    if (missing === 'total') {
-      derived = counts.live! + counts.blank!;
-    } else if (missing === 'live') {
-      derived = counts.total! - counts.blank!;
-    } else {
-      derived = counts.total! - counts.live!;
-    }
-    inputs[missing].value = String(derived);
-    inputs[missing].readOnly = true;
-  } else {
-    keys.forEach((k) => {
-      inputs[k].readOnly = false;
-    });
+/** 标记数量与输入弹量的一致性校验（修改弹量后保留原标记重新验证） */
+function revalidateMarks(state: RoundState): RoundState {
+  const st = getStats(state);
+  let contradiction: Contradiction | null = null;
+  if (st.liveMarked > state.live) {
+    const rowIndex = state.shells.findIndex((s) => s.mark === 'live');
+    contradiction = { rowIndex: Math.max(rowIndex, 0), message: `逻辑错误：真弹已标记 ${st.liveMarked} 发，但本回合真弹总数只有 ${state.live} 发` };
+  } else if (st.blankMarked > state.blank) {
+    const rowIndex = state.shells.findIndex((s) => s.mark === 'blank');
+    contradiction = { rowIndex: Math.max(rowIndex, 0), message: `逻辑错误：空包弹已标记 ${st.blankMarked} 发，但本回合空包弹总数只有 ${state.blank} 发` };
   }
+  let next: RoundState = { ...state, contradiction };
+  if (contradiction && next.autoFillOn) next.autoFillOn = false;
+  return next;
+}
+
+/**
+ * 实时同步：只要三项弹量合法（总弹数 2~8 整数且恒等式成立）就维持一个可用回合。
+ *  - 总弹数变化 → 新建回合（标记清空）
+ *  - 真/空弹数变化 → 保留已标记，重新校验一致性
+ *  - 弹量不完整或非法 → 不维持回合
+ */
+function syncRound(): void {
+  const c = readCounts();
+  const keys = Object.keys(inputs) as CountKey[];
+  const allFilled = keys.every((k) => c[k] !== null);
 
   const errEl = $('#setup-error') as HTMLElement;
-  const startBtn = $('#btn-start') as HTMLButtonElement;
-  const c2 = readCounts();
-  if (c2.total !== null && c2.live !== null && c2.blank !== null) {
-    const err = validateCounts(c2.total, c2.live, c2.blank);
+  if (allFilled) {
+    const err = validateCounts(c.total!, c.live!, c.blank!);
     errEl.hidden = !err;
     errEl.textContent = err ?? '';
-    startBtn.disabled = err !== null;
   } else {
     errEl.hidden = true;
-    startBtn.disabled = true;
+  }
+
+  const fullValid =
+    c.total !== null &&
+    Number.isInteger(c.total) &&
+    c.total >= 2 &&
+    c.total <= 8 &&
+    c.live !== null &&
+    c.blank !== null &&
+    !validateCounts(c.total, c.live, c.blank);
+
+  if (!fullValid) {
+    // 弹量不完整/非法：若当前回合与输入一致则保留，否则清空
+    const matches =
+      session.current &&
+      c.total === session.current.total &&
+      c.live === session.current.live &&
+      c.blank === session.current.blank;
+    if (!matches) session.current = null;
+    return;
+  }
+
+  if (!session.current || session.current.total !== c.total) {
+    session.current = createRound(c.total!, c.live!, c.blank!, autoPref, probPref);
+  } else if (session.current.live !== c.live || session.current.blank !== c.blank) {
+    const shells = session.current.shells;
+    let next = createRound(c.total!, c.live!, c.blank!, autoPref, probPref);
+    next = { ...next, shells: next.shells.map((_, i) => ({ ...shells[i] })) };
+    session.current = revalidateMarks(next);
   }
 }
 
@@ -124,80 +156,40 @@ function markText(m: Mark): string {
 }
 
 function render(): void {
-  const setupCard = $('#setup-card') as HTMLElement;
-  const playCard = $('#play-card') as HTMLElement;
-  const histCard = $('#history-card') as HTMLElement;
-
   ($('#chk-autofill') as HTMLInputElement).checked = autoPref;
   ($('#chk-prob') as HTMLInputElement).checked = probPref;
   ($('#toggle-autofill') as HTMLElement).classList.toggle('on', autoPref);
   ($('#toggle-prob') as HTMLElement).classList.toggle('on', probPref);
 
-  setupCard.hidden = session.current !== null;
-  playCard.hidden = session.current === null;
+  renderShells();
 
-  // 大回合按钮
-  const br = $('#big-rounds') as HTMLElement;
-  br.innerHTML = '';
-  [1, 2, 3].forEach((n) => {
-    const b = document.createElement('button');
-    b.textContent = `大回合 ${n}`;
-    b.classList.toggle('cur', session.bigRound === n);
-    b.addEventListener('click', () => {
-      archiveCurrent();
-      session.bigRound = n;
-      session.subRound = 1;
-      save();
-      render();
-    });
-    br.appendChild(b);
-  });
-
-  if (session.current) {
-    ($('#sub-round-label') as HTMLElement).textContent = `小回合 ${session.subRound}`;
-    renderShells(session.current);
-  }
-
-  // 历史记录
+  const histCard = $('#history-card') as HTMLElement;
   histCard.hidden = session.history.length === 0;
-  const hl = $('#history-list') as HTMLElement;
-  hl.innerHTML = '';
-  for (const item of [...session.history].reverse()) {
-    const div = document.createElement('div');
-    div.className = 'hist-item';
-    const marksStr = item.marks.map(markText).join('');
-    div.innerHTML = `
-      <div class="hist-head">
-        <span class="hist-title">${item.label}（${item.total} 发 / 真 ${item.live} / 假 ${item.blank}）</span>
-        <span class="hist-marks">${marksStr}</span>
-        <button class="hist-del">删除</button>
-      </div>
-      <details><summary>回看详情</summary><div class="hist-detail"></div></details>`;
-    const detail = div.querySelector('.hist-detail') as HTMLElement;
-    item.marks.forEach((m, i) => {
-      const chip = document.createElement('span');
-      chip.className = `hist-chip ${m}`;
-      chip.textContent = `第${i + 1}发 ${markText(m)}`;
-      detail.appendChild(chip);
-    });
-    (div.querySelector('.hist-del') as HTMLButtonElement).addEventListener('click', () => {
-      session.history = session.history.filter((h) => h.id !== item.id);
-      save();
-      render();
-    });
-    hl.appendChild(div);
-  }
+  renderHistory();
 }
 
-function renderShells(state: RoundState): void {
+function renderShells(): void {
   const list = $('#shell-list') as HTMLElement;
   list.innerHTML = '';
-  const display = getDisplayState(state);
+  const c = readCounts();
+  const totalValid = c.total !== null && Number.isInteger(c.total) && c.total >= 2 && c.total <= 8;
 
-  state.shells.forEach((shell, i) => {
+  if (!totalValid) {
+    (list.parentElement as HTMLElement).classList.add('no-round');
+    return;
+  }
+  (list.parentElement as HTMLElement).classList.remove('no-round');
+
+  const state = session.current;
+  const display = state ? getDisplayState(state) : null;
+  const count = c.total!;
+
+  for (let i = 0; i < count; i++) {
     const row = document.createElement('div');
     row.className = 'shell-row';
-    if (display.mode === 'contradiction' && state.contradiction?.rowIndex === i) row.classList.add('danger');
+    const shell = state?.shells[i];
+    if (!state || !shell) row.classList.add('disabled');
+    else if (display!.mode === 'contradiction' && state.contradiction?.rowIndex === i) row.classList.add('danger');
     else if (shell.origin === 'auto') row.classList.add('auto');
 
     const label = document.createElement('span');
@@ -209,76 +201,110 @@ function renderShells(state: RoundState): void {
       const btn = document.createElement('button');
       btn.className = 'block';
       btn.textContent = markText(m);
-      if (shell.mark === m) btn.classList.add('sel');
-      btn.addEventListener('click', () => {
-        session.current = setMark(session.current!, i, m);
-        save();
-        render();
-      });
+      if (shell && shell.mark === m) btn.classList.add('sel');
+      if (state && shell) {
+        btn.addEventListener('click', () => {
+          session.current = setMark(session.current!, i, m);
+          save();
+          render();
+        });
+      } else {
+        btn.disabled = true;
+      }
       row.appendChild(btn);
     });
 
     const status = document.createElement('span');
     status.className = 'row-status';
-    if (display.mode === 'contradiction' && state.contradiction?.rowIndex === i) {
+    if (!state) {
+      status.textContent = '待弹量';
+    } else if (display!.mode === 'contradiction' && state.contradiction?.rowIndex === i) {
       status.textContent = '错误';
       status.classList.add('prob');
-    } else if (display.mode === 'probability' && display.probability?.rowIndex === i) {
-      status.textContent = `${(display.probability.value * 100).toFixed(2)}%`;
+    } else if (display!.mode === 'probability' && display!.probability?.rowIndex === i) {
+      status.textContent = `${(display!.probability.value * 100).toFixed(2)}%`;
       status.classList.add('prob');
-    } else if (shell.origin === 'auto') {
+    } else if (shell && shell.origin === 'auto') {
       status.textContent = '自动';
       status.classList.add('badge');
     }
     row.appendChild(status);
     list.appendChild(row);
-  });
+  }
 
   const bar = $('#hint-bar') as HTMLElement;
   bar.classList.remove('bad');
-  if (display.mode === 'contradiction' && state.contradiction) {
+  if (!state) {
+    bar.textContent = '请补全真弹数与空包弹数后开始标记';
+  } else if (display!.mode === 'contradiction' && state.contradiction) {
     bar.textContent = state.contradiction.message;
     bar.classList.add('bad');
   } else {
     const st = getStats(state);
     bar.textContent = `已标记 ${st.liveMarked + st.blankMarked}/${state.total} · 剩余真弹 ${st.remainingLive} · 剩余空包弹 ${st.remainingBlank}`;
   }
+
+  ($('#btn-end') as HTMLButtonElement).disabled = !state;
 }
 
-function archiveCurrent(): void {
-  if (!session.current) return;
-  const s = session.current;
-  session.history.push({
-    id: session.histSeq++,
-    label: `第${session.bigRound}大回合 · 小回合${session.subRound}`,
-    total: s.total,
-    live: s.live,
-    blank: s.blank,
-    marks: s.shells.map((sh) => sh.mark),
-  });
-  session.current = null;
+function renderHistory(): void {
+  const hl = $('#history-list') as HTMLElement;
+  hl.innerHTML = '';
+  for (const item of [...session.history].reverse()) {
+    const div = document.createElement('div');
+    div.className = 'hist-item';
+    const marksStr = item.marks.map(markText).join('');
+    div.innerHTML = `
+      <div class="hist-head">
+        <span class="hist-title">${item.label}（${item.total} 发 / 真 ${item.live} / 假 ${item.blank}）${item.locked ? ' · 已锁定' : ''}</span>
+        <span class="hist-marks">${marksStr}</span>
+        <button class="hist-lock"></button>
+        <button class="hist-del">删除</button>
+      </div>
+      <details><summary>回看详情</summary><div class="hist-detail"></div></details>`;
+    const lockBtn = div.querySelector('.hist-lock') as HTMLButtonElement;
+    lockBtn.textContent = item.locked ? '解锁' : '锁定';
+    lockBtn.addEventListener('click', () => {
+      item.locked = !item.locked;
+      save();
+      renderHistory();
+    });
+
+    const detail = div.querySelector('.hist-detail') as HTMLElement;
+    item.marks.forEach((m, i) => {
+      const chip = document.createElement('span');
+      chip.className = `hist-chip ${m}`;
+      chip.textContent = `第${i + 1}发 ${markText(m)}`;
+      if (!item.locked) {
+        chip.classList.add('editable');
+        chip.title = '点击循环切换 真 → 假 → ？';
+        chip.addEventListener('click', () => {
+          const cycle: Record<Mark, Mark> = { live: 'blank', blank: 'unknown', unknown: 'live' };
+          item.marks[i] = cycle[m];
+          save();
+          renderHistory();
+        });
+      }
+      detail.appendChild(chip);
+    });
+
+    (div.querySelector('.hist-del') as HTMLButtonElement).addEventListener('click', () => {
+      session.history = session.history.filter((h) => h.id !== item.id);
+      save();
+      render();
+    });
+    hl.appendChild(div);
+  }
 }
 
 // ---------- 事件绑定 ----------
 
 (Object.keys(inputs) as CountKey[]).forEach((k) => {
   inputs[k].addEventListener('input', () => {
-    refreshSetup();
+    syncRound();
+    save();
+    render();
   });
-});
-
-($('#btn-start') as HTMLButtonElement).addEventListener('click', () => {
-  const c = readCounts();
-  if (c.total === null || c.live === null || c.blank === null) return;
-  const err = validateCounts(c.total, c.live, c.blank);
-  if (err) return;
-  session.current = createRound(c.total, c.live, c.blank, autoPref, probPref);
-  (Object.keys(inputs) as CountKey[]).forEach((k) => {
-    inputs[k].value = '';
-    inputs[k].readOnly = false;
-  });
-  save();
-  render();
 });
 
 ($('#chk-autofill') as HTMLInputElement).addEventListener('change', (e) => {
@@ -295,16 +321,32 @@ function archiveCurrent(): void {
   render();
 });
 
-($('#btn-next-sub') as HTMLButtonElement).addEventListener('click', () => {
-  archiveCurrent();
-  session.subRound += 1;
+($('#btn-end') as HTMLButtonElement).addEventListener('click', () => {
+  const s = session.current;
+  if (!s) return;
+  session.history.push({
+    id: session.histSeq++,
+    label: `回合 ${session.roundSeq++}`,
+    total: s.total,
+    live: s.live,
+    blank: s.blank,
+    marks: s.shells.map((sh) => sh.mark),
+    locked: false,
+  });
+  session.current = null;
+  (Object.keys(inputs) as CountKey[]).forEach((k) => {
+    inputs[k].value = '';
+  });
   save();
   render();
 });
 
 ($('#btn-newgame') as HTMLButtonElement).addEventListener('click', () => {
-  if (!confirm('开始新对局？当前对局进度与历史记录将被清空。')) return;
-  session = { bigRound: 1, subRound: 1, current: null, history: [], histSeq: 1 };
+  if (!confirm('开始新对局？当前回合进度与全部历史记录将被清空。')) return;
+  session = { roundSeq: 1, current: null, history: [], histSeq: 1 };
+  (Object.keys(inputs) as CountKey[]).forEach((k) => {
+    inputs[k].value = '';
+  });
   save();
   render();
 });
