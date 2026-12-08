@@ -34,6 +34,8 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 let session: Session = { roundSeq: 1, current: null, history: [], histSeq: 1 };
 let autoPref = false;
 let probPref = false;
+/** 当前由恒等式自动算出的输入框（填二算一），用户改动其他项时失效重算 */
+let derivedKey: CountKey | null = null;
 
 const inputs: Record<'total' | 'live' | 'blank', HTMLInputElement> = {
   total: $('#in-total'),
@@ -83,6 +85,45 @@ function readCounts(): Record<CountKey, number | null> {
     out[k] = Number.isFinite(n) ? n : null;
   });
   return out;
+}
+
+/**
+ * 填二算一：恰好填入两项时按恒等式"总弹数 = 真弹数 + 空包弹数"算出第三项并置只读。
+ *  - 缺总弹数  → 总弹数 = 真弹数 + 空包弹数
+ *  - 缺真弹数  → 真弹数 = 总弹数 - 空包弹数
+ *  - 缺空包弹数 → 空包弹数 = 总弹数 - 真弹数
+ * 用户修改了作为推算依据的项，或清除某项导致不再恰好两项时，全部恢复可编辑。
+ */
+function deriveCounts(): void {
+  const keys = Object.keys(inputs) as CountKey[];
+  const c = readCounts();
+  const filled = keys.filter((k) => c[k] !== null);
+
+  if (filled.length === 2) {
+    const missing = keys.find((k) => c[k] === null)!;
+    let derived: number;
+    if (missing === 'total') derived = c.live! + c.blank!;
+    else if (missing === 'live') derived = c.total! - c.blank!;
+    else derived = c.total! - c.live!;
+    inputs[missing].value = String(derived);
+    inputs[missing].readOnly = true;
+    derivedKey = missing;
+  } else {
+    keys.forEach((k) => {
+      inputs[k].readOnly = false;
+    });
+    derivedKey = null;
+  }
+}
+
+function onCountInput(edited: CountKey): void {
+  // 用户改动了非推算项 → 原推算结果作废，清空并解锁
+  if (derivedKey && derivedKey !== edited) {
+    inputs[derivedKey].value = '';
+    inputs[derivedKey].readOnly = false;
+    derivedKey = null;
+  }
+  deriveCounts();
 }
 
 /** 标记数量与输入弹量的一致性校验（修改弹量后保留原标记重新验证） */
@@ -247,6 +288,9 @@ function renderShells(): void {
   ($('#btn-end') as HTMLButtonElement).disabled = !state;
 }
 
+/** 历史详情展开状态（按条目 id 记录） */
+const expandedHist = new Set<number>();
+
 function renderHistory(): void {
   const hl = $('#history-list') as HTMLElement;
   hl.innerHTML = '';
@@ -254,45 +298,87 @@ function renderHistory(): void {
     const div = document.createElement('div');
     div.className = 'hist-item';
     const marksStr = item.marks.map(markText).join('');
+    const expanded = expandedHist.has(item.id);
     div.innerHTML = `
       <div class="hist-head">
         <span class="hist-title">${item.label}（${item.total} 发 / 真 ${item.live} / 假 ${item.blank}）${item.locked ? ' · 已锁定' : ''}</span>
         <span class="hist-marks">${marksStr}</span>
-        <button class="hist-lock"></button>
-        <button class="hist-del">删除</button>
+        <button class="hist-toggle">${expanded ? '收起' : '回看详情'}</button>
       </div>
-      <details><summary>回看详情</summary><div class="hist-detail"></div></details>`;
-    const lockBtn = div.querySelector('.hist-lock') as HTMLButtonElement;
-    lockBtn.textContent = item.locked ? '解锁' : '锁定';
-    lockBtn.addEventListener('click', () => {
-      item.locked = !item.locked;
-      save();
+      <div class="hist-body" ${expanded ? '' : 'hidden'}>
+        <div class="hist-toolbar">
+          <span class="hist-mode">${item.locked ? '只读（已锁定）' : '可编辑：点击色块修改标记'}</span>
+          <span class="hist-actions">
+            <button class="hist-lock2"></button>
+            <button class="hist-del2">删除</button>
+            <button class="hist-collapse">收起</button>
+          </span>
+        </div>
+        <div class="hist-rows"></div>
+      </div>`;
+
+    const toggle = (expand: boolean) => {
+      if (expand) expandedHist.add(item.id);
+      else expandedHist.delete(item.id);
       renderHistory();
-    });
+    };
 
-    const detail = div.querySelector('.hist-detail') as HTMLElement;
+    const bindLock = (btn: HTMLButtonElement) => {
+      btn.textContent = item.locked ? '解锁' : '锁定';
+      btn.addEventListener('click', () => {
+        item.locked = !item.locked;
+        save();
+        renderHistory();
+      });
+    };
+    const bindDel = (btn: HTMLButtonElement) => {
+      btn.addEventListener('click', () => {
+        session.history = session.history.filter((h) => h.id !== item.id);
+        expandedHist.delete(item.id);
+        save();
+        render();
+      });
+    };
+
+    (div.querySelector('.hist-toggle') as HTMLButtonElement).addEventListener('click', () => toggle(!expanded));
+    (div.querySelector('.hist-collapse') as HTMLButtonElement).addEventListener('click', () => toggle(false));
+    bindLock(div.querySelector('.hist-lock2') as HTMLButtonElement);
+    bindDel(div.querySelector('.hist-del2') as HTMLButtonElement);
+
+    const rows = div.querySelector('.hist-rows') as HTMLElement;
     item.marks.forEach((m, i) => {
-      const chip = document.createElement('span');
-      chip.className = `hist-chip ${m}`;
-      chip.textContent = `第${i + 1}发 ${markText(m)}`;
-      if (!item.locked) {
-        chip.classList.add('editable');
-        chip.title = '点击循环切换 真 → 假 → ？';
-        chip.addEventListener('click', () => {
-          const cycle: Record<Mark, Mark> = { live: 'blank', blank: 'unknown', unknown: 'live' };
-          item.marks[i] = cycle[m];
-          save();
-          renderHistory();
-        });
-      }
-      detail.appendChild(chip);
+      const row = document.createElement('div');
+      row.className = 'shell-row hist-row';
+
+      const label = document.createElement('span');
+      label.className = 'row-label';
+      label.textContent = `第${i + 1}发`;
+      row.appendChild(label);
+
+      (['unknown', 'live', 'blank'] as Mark[]).forEach((mk) => {
+        const btn = document.createElement('button');
+        btn.className = 'block';
+        btn.textContent = markText(mk);
+        if (m === mk) btn.classList.add('sel');
+        if (!item.locked) {
+          btn.addEventListener('click', () => {
+            item.marks[i] = mk;
+            save();
+            renderHistory();
+          });
+        } else {
+          btn.disabled = true;
+        }
+        row.appendChild(btn);
+      });
+
+      const tail = document.createElement('span');
+      tail.className = 'row-status';
+      tail.textContent = item.locked ? '已锁' : '可改';
+      row.appendChild(tail);
+      rows.appendChild(row);
     });
 
-    (div.querySelector('.hist-del') as HTMLButtonElement).addEventListener('click', () => {
-      session.history = session.history.filter((h) => h.id !== item.id);
-      save();
-      render();
-    });
     hl.appendChild(div);
   }
 }
@@ -301,6 +387,7 @@ function renderHistory(): void {
 
 (Object.keys(inputs) as CountKey[]).forEach((k) => {
   inputs[k].addEventListener('input', () => {
+    onCountInput(k);
     syncRound();
     save();
     render();
@@ -336,7 +423,9 @@ function renderHistory(): void {
   session.current = null;
   (Object.keys(inputs) as CountKey[]).forEach((k) => {
     inputs[k].value = '';
+    inputs[k].readOnly = false;
   });
+  derivedKey = null;
   save();
   render();
 });
@@ -346,7 +435,9 @@ function renderHistory(): void {
   session = { roundSeq: 1, current: null, history: [], histSeq: 1 };
   (Object.keys(inputs) as CountKey[]).forEach((k) => {
     inputs[k].value = '';
+    inputs[k].readOnly = false;
   });
+  derivedKey = null;
   save();
   render();
 });

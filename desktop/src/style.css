@@ -124,6 +124,22 @@ button:hover { filter: brightness(1.08); }
 .hist-chip.editable:hover { background: var(--sel); }
 
 .hist-lock { font-size: 12px; padding: 4px 10px; }
+
+.hist-body { border-top: 1px solid var(--border); }
+.hist-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  gap: 8px;
+}
+.hist-mode { font-size: 12px; color: var(--muted); }
+.hist-actions { display: flex; gap: 6px; }
+.hist-actions button { font-size: 12px; padding: 4px 10px; }
+.hist-rows { border: 1px solid var(--border); border-radius: 8px; margin: 0 12px 12px; overflow: hidden; }
+.hist-row .block { padding: 8px 0; font-size: 13px; }
+.hist-row .row-label { width: 52px; }
+.hist-row .row-status { width: 46px; font-size: 11px; }
 .big-rounds { display: flex; gap: 6px; }
 .big-rounds button { padding: 4px 12px; font-size: 12px; }
 .big-rounds button.cur { background: var(--sel); font-weight: 600; }
