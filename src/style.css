@@ -1,4 +1,10 @@
 :root {
+  /* 系统栏安全区。Android 15+ 对 targetSdk 35+ 强制 edge-to-edge，网页会画到状态栏
+     和底部手势条下面，必须靠内边距让开；桌面端（Windows/Web）这两个值恒为 0，布局不变。
+     前提：index.html 的 viewport 带 viewport-fit=cover，否则恒返回 0。 */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
   --bg: #f5f5f7;
   --card: #ffffff;
   --fg: #1a1a1e;
@@ -46,7 +52,8 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 20px;
+  /* 上内边距叠加安全区：背景仍然铺到状态栏下方，标题和按钮则落在状态栏下缘 */
+  padding: calc(14px + var(--safe-top)) 20px 14px;
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
@@ -72,7 +79,7 @@ body {
 .toggle input { accent-color: var(--ok); margin: 0; }
 .toggle.on { color: var(--fg); border-color: var(--ok); background: var(--ok-bg); }
 
-main { max-width: 560px; margin: 0 auto; padding: 20px 16px 60px; display: flex; flex-direction: column; gap: 16px; }
+main { max-width: 560px; margin: 0 auto; padding: 20px 16px calc(60px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 16px; }
 
 .card {
   background: var(--card);

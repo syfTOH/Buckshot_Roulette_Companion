@@ -7,7 +7,10 @@
     "noUnusedLocals": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    // 不自动引入 @types/*：src 是纯浏览器环境，node 类型只在需要的测试文件里
+    // 用 /// <reference types="node" /> 单独引入，避免误用 process / fs。
+    "types": []
   },
   "include": ["src", "tests", "vite.config.ts"]
 }
