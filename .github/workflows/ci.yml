@@ -13,6 +13,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install
+      - run: npm ci
       - run: npm test
       - run: npm run build
+
+  # 校验 Tauri 壳能编译：Rust 代码、Cargo.toml 和 tauri.conf.json 的变化都在这里暴露。
+  # 用 cargo check 而非完整打包 —— generate_context! 在编译期就会解析 tauri.conf.json，
+  # 所以配置写错同样会被拦住，但耗时只有完整打包的零头。
+  rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+      - run: npm ci
+      # dist/ 被 gitignore，而 Rust 端的 generate_context! 会读取 ../dist，必须先构建前端
+      - run: npm run build
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+      # 不加 -D warnings：clippy 的提示不阻断合并，只作为参考
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
+      - run: cargo check --manifest-path src-tauri/Cargo.toml

@@ -7,7 +7,9 @@ license = "MIT"
 
 [lib]
 name = "brc_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# cdylib：Android 端加载 .so 必需；rlib：桌面端 bin 静态链接用。
+# staticlib 仅 iOS 需要，本项目不发 iOS，去掉可省约 135 MB/次构建。
+crate-type = ["cdylib", "rlib"]
 
 [[bin]]
 name = "buckshot-roulette-companion"
@@ -18,5 +20,12 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+
+[profile.release]
+# 面向发布：优先体积与启动速度（更小的可执行映像 = 更少的页加载与重定位）
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+incremental = false
