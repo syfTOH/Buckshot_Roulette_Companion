@@ -339,6 +339,7 @@ Finished 1 APK at:
 
 ---
 
+
 ## 第 9 步：把密钥交给 GitHub（4 个 secret）
 
 **① 生成一段 base64 文本**（PowerShell 里执行，输出会很长，全选复制）：
@@ -350,13 +351,13 @@ Finished 1 APK at:
 **② 网页添加**：仓库 → `Settings` → 左侧 `Secrets and variables` → `Actions` → 绿色 **New repository secret**，依次加 4 个：
 
 | Name（必须一模一样，**手打，别复制反引号**） | Secret 值                         |
-| --------------------------- | -------------------------------- |
-| ANDROID_KEYSTORE_BASE64     | 上一步那串长文本                         |
-| ANDROID_KEYSTORE_PASSWORD   | 你的 store 密码                      |
-| ANDROID_KEY_ALIAS           | brc                              |
-| ANDROID_KEY_PASSWORD        | 你的 key 密码（第 6 步按回车的话，与 store 相同） |
+| -------------------------- | -------------------------------- |
+| ANDROID_KEYSTORE_BASE64    | 上一步那串长文本                         |
+| ANDROID_KEYSTORE_PASSWORD  | 你的 store 密码                      |
+| ANDROID_KEY_ALIAS          | brc                              |
+| ANDROID_KEY_PASSWORD       | 你的 key 密码（第 6 步按回车的话，与 store 相同） |
 
-⚠️ 名字里**不能有反引号、空格、连字符**，只能字母、数字、下划线，且必须以字母或下划线开头。如果报
+⚠️ 名字里**不能有反引号、空格、连字符**，只能字母、数字、下划线，且必须以字母或下划线开头。如果报  
 `Secret names can only contain alphanumeric characters ... Spaces are not allowed`，就是复制时把 Markdown 的反引号 `` ` `` 带进去了——删掉重打即可。表格里这 4 个名字请**手敲或逐个核对首尾字符**。
 
 加完列表里应显示 4 条（GitHub 会自动转成大写显示，属正常）。
@@ -406,7 +407,6 @@ Release 页面应挂着 4 个文件：
 **没有 APK** 说明：`ANDROID_KEYSTORE_BASE64` 没配上，或值是空的。此时 Actions 里的 artifact 会叫 `android-unsigned`。
 
 ---
-
 
 ## 第 12 步：以后每次发版（简版）
 
